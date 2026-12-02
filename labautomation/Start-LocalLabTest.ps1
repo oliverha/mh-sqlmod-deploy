@@ -412,6 +412,8 @@ if ($NewTapsOnly) {
     $newTaps | Format-Table User, Team, TAP, Expires -AutoSize | Out-Host
 
     if ($TapOutputFile) {
+        # Delete first: a stale file with foreign permissions (e.g. from Docker Desktop) can't be overwritten via a Podman bind mount
+        Remove-Item -Path $TapOutputFile -Force -ErrorAction SilentlyContinue
         $newTaps | Export-Csv -Path $TapOutputFile -NoTypeInformation -Encoding UTF8
         Write-Host "    TAPs saved to '$TapOutputFile' (contains secrets, do not check in)." -ForegroundColor Yellow
     }
@@ -497,6 +499,7 @@ if ($LabUserCount -gt 0) {
     $taps | Format-Table User, Team, TAP, Expires -AutoSize | Out-Host
 
     if ($TapOutputFile) {
+        Remove-Item -Path $TapOutputFile -Force -ErrorAction SilentlyContinue
         $taps | Export-Csv -Path $TapOutputFile -NoTypeInformation -Encoding UTF8
         Write-Host "    TAPs saved to '$TapOutputFile' (contains secrets, do not check in)." -ForegroundColor Yellow
     }
