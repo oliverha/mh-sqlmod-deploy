@@ -51,13 +51,11 @@ Write-Host "[$SubscriptionId] Deploying lab resources from template $template"
 #    throw "No Entra user object ID was provided. The MicroHack platform must pass at least one value in AllowedEntraUserIds."
 #}
 
-# set the effective location (example)
-if($PreferredLocation.Count -gt 0) {
-    $effectiveLocation = $PreferredLocation[0]
-} else {
-    $effectiveLocation = "swedencentral" # Default location if no preference is provided
-}
-$deploymentLocations = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @($effectiveLocation) }
+# The team VM joins the shared VNet, so it must be deployed in the region the shared deployment ended up in
+$sharedVnet = Get-AzVirtualNetwork -ResourceGroupName $sharedResourceGroupName -Name 'SQLHACK-SHARED-VNET' -ErrorAction Stop
+$effectiveLocation = ($sharedVnet.Location -replace '\s', '').ToLowerInvariant()
+$deploymentLocations = @($effectiveLocation)
+Write-Host "[$SubscriptionId] Team VM region is pinned to the shared VNet region '$effectiveLocation'."
 
 # set the effective resource group based on deployment type (example)
 if($DeploymentType -eq 'subscription') {
@@ -105,15 +103,26 @@ Write-Host "[$SubscriptionId] Using storage account: $storageAccountName"
 Write-Host "[$SubscriptionId] Using managed instance FQDN: $managedInstanceFQDN"
 Write-Host "[$SubscriptionId] Using Computer Name: $vmName"
 
+# VM sizes in order of preference; Get-MhhVmSizes drops sizes without quota or with SKU restrictions in the region
+$teamVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
 # Deploy lab resources using Invoke-MhhDeploymentWithRegionFallback
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $deploymentLocations `
     -ResourceGroupName       $effectiveResourceGroup `
     -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
     -TemplateFile            $template `
+    -DeploymentName          'lab' `
+    -VariationKeys           'teamVmSize' `
+    -Variations {
+        param($Location)
+
+        foreach ($size in (Get-MhhVmSizes -Location $Location -Sizes $teamVmSizes -Refresh)) {
+            @{ teamVmSize = $size.VmSize }
+        }
+    } `
     -TemplateParameterObject @{
         environmentName           = $environmentName
-        location                  = $effectiveLocation
         sharedResourceGroupName   = $sharedResourceGroupName
         adminUsername             = $adminUsername
         adminPassword             = $adminPassword

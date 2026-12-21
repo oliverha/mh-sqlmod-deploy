@@ -1,10 +1,10 @@
-targetScope = 'subscription'
+targetScope = 'resourceGroup'
 
 @minLength(1)
 @maxLength(20)
 param environmentName string
 
-param location string
+param location string = resourceGroup().location
 
 param repoBaseURL string = 'https://raw.githubusercontent.com/oliverha/mh-sqlmod-deploy/main/labautomation'
 
@@ -42,7 +42,6 @@ var suffix = uniqueString(
   location
 )
 
-var resourceGroupName = 'rg-${environmentName}-shared'
 var vnetName = 'SQLHACK-SHARED-VNET'
 var managedInstanceName = 'sqlmi-${environmentName}-${suffix}'
 
@@ -57,13 +56,8 @@ var storageAccountName = take(
   24
 )
 
-resource resourceGroup 'Microsoft.Resources/resourceGroups@2024-11-01' existing = {
-  name: resourceGroupName
-}
-
 module network 'modules/network.bicep' = {
   name: 'network'
-  scope: resourceGroup
   params: {
     location: location
     vnetName: vnetName
@@ -79,7 +73,6 @@ module network 'modules/network.bicep' = {
 
 module bastion 'modules/bastion.bicep' = {
   name: 'bastion'
-  scope: resourceGroup
   params: {
     location: location
     bastionName: 'bas-${environmentName}'
@@ -90,7 +83,6 @@ module bastion 'modules/bastion.bicep' = {
 
 module logAnalytics 'modules/loganalytics.bicep' = {
   name: 'loganalytics'
-  scope: resourceGroup
   params: {
     location: location
     workspaceName: 'sqlhack-loganalytics'
@@ -100,7 +92,6 @@ module logAnalytics 'modules/loganalytics.bicep' = {
 
 module modernSqlVm 'modules/sql2022-vm.bicep' = {
   name: '${modernSQLName}-vm'
-  scope: resourceGroup
   params: {
     location: location
     vmName: modernSQLName
@@ -117,7 +108,6 @@ module modernSqlVm 'modules/sql2022-vm.bicep' = {
 
 module managedInstance 'modules/managed-instance.bicep' = {
   name: 'managed-instance'
-  scope: resourceGroup
   params: {
     location: location
     managedInstanceName: managedInstanceName
@@ -135,7 +125,6 @@ module managedInstance 'modules/managed-instance.bicep' = {
 
 module storage 'modules/storage.bicep' = {
   name: 'storage'
-  scope: resourceGroup
   params: {
     location: location
     storageAccountName: storageAccountName
@@ -148,7 +137,6 @@ module storage 'modules/storage.bicep' = {
 
 module storage_rbac 'modules/storage-rbac.bicep' = {
   name: 'storage_rbac'
-  scope: resourceGroup
   params: {
     storageAccountName: storage.outputs.storageAccountName
     sqlmiPrincipalId: managedInstance.outputs.sqlmiPrincipalId
@@ -157,7 +145,6 @@ module storage_rbac 'modules/storage-rbac.bicep' = {
 
 module modernSqlVm_cse 'modules/sql2022-vm-cse.bicep' = {
   name: 'modern-sql-vm_cse'
-  scope: resourceGroup
   dependsOn: [
     modernSqlVm
   ]
@@ -172,7 +159,7 @@ module modernSqlVm_cse 'modules/sql2022-vm-cse.bicep' = {
   }
 }
 
-output AZURE_RESOURCE_GROUP string = resourceGroup.name
+output AZURE_RESOURCE_GROUP string = resourceGroup().name
 output AZURE_LOCATION string = location
 
 output AZURE_STORAGE_ACCOUNT_NAME string = storage.outputs.storageAccountName

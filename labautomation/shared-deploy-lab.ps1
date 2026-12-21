@@ -257,6 +257,10 @@ $tags = @{
 
 Write-Host "Calling Invoke-MhhDeploymentWithRegionFallback ..."
 Start-SharedStep 'Shared infrastructure deployment (Invoke-MhhDeploymentWithRegionFallback)'
+
+# VM sizes in order of preference; Get-MhhVmSizes drops sizes without quota or with SKU restrictions in the region
+$modernSqlVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $PreferredLocation `
     -RgOwnerEntraObjectIds   @($AllowedEntraUserIds) `
@@ -264,9 +268,17 @@ $result = Invoke-MhhDeploymentWithRegionFallback `
     -CleanupTimeoutSeconds   1800 `
     -TemplateFile            $template `
     -Tag                     $tags `
+    -DeploymentName          'shared' `
+    -VariationKeys           'modernSqlVmSize' `
+    -Variations {
+        param($Location)
+
+        foreach ($size in (Get-MhhVmSizes -Location $Location -Sizes $modernSqlVmSizes -Refresh)) {
+            @{ modernSqlVmSize = $size.VmSize }
+        }
+    } `
     -TemplateParameterObject @{
         environmentName                     = $environmentName  # z.B. "sqlhack"
-        location                            = $PreferredLocation[0]
         adminUsername                       = $adminUsername
         adminPassword                       = $adminPassword
         sqlMiAdminUsername                  = $sqlMiAdminUsername
@@ -408,6 +420,7 @@ $found = $false
 for ($elapsed = 0; $elapsed -lt $timeoutSeconds; $elapsed += $pollIntervalSeconds)
 {
     Write-Host "Checking Entra ID Admin ($elapsed seconds)..."
+    Update-MhhToken
     try
     {
         $admin = Get-AzSqlInstanceActiveDirectoryAdministrator `

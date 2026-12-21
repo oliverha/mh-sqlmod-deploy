@@ -2,7 +2,7 @@ targetScope = 'resourceGroup'
 
 param environmentName string
 
-param location string
+param location string = resourceGroup().location
 
 param vmName string
 param TeamName string = 'TEAM01'

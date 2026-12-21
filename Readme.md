@@ -1,12 +1,13 @@
 
 ![image](./Images/SQLMicroHack_SmartModernization.jpeg)
 
-# MicroHack - Smart Modernization : SQL + AI in Action 
+# MicroHack - Smart Modernization : SQL + AI in Action
 
 - [**MicroHack introduction**](#MicroHack-introduction)
 - [**MicroHack context**](#microhack-context)
 - [**Objectives**](#objectives)
 - [**MicroHack Challenges**](#microhack-challenges)
+  - [HackConsole deployment capacity](#hackconsole-deployment-capacity)
 - [**Contributors**](#contributors)
 
 # MicroHack introduction
@@ -40,6 +41,11 @@ This MicroHack has a few but important prerequisites
 * Basic database knowledge  
 * Microsoft Teams Desktop Sharing should be allowed to collaborate with other participants (only for remote deliveries)  
 
+## HackConsole deployment capacity
+
+The HackConsole deployment is planned for up to 40 labs per Azure subscription. This is an operational planning assumption, not a limit enforced by the deployment scripts. Each lab deploys a team VM; the shared resources, including the SQL Managed Instance, are deployed once per subscription. Before assigning labs, verify regional quota and availability for the selected VM sizes, SQL Managed Instance vCores, and networking resources. Split the deployment across subscriptions or request quota increases if needed.
+
+The ModernSQL VM (shared deployment) and the TeamVM (per lab) are deployed with the HackConsole helper `Invoke-MhhDeploymentWithRegionFallback` and its `-Variations` parameter. `Get-MhhVmSizes` filters `Standard_D2s_v5`, `Standard_D2s_v4` and `Standard_D2as_v5` (in this order) by quota and SKU availability in the selected region. Preferred regions are South Africa North, UK South, Norway East, then Sweden Central. TeamVMs are pinned to the region of the shared VNet.
 
 ## Challenges
 
