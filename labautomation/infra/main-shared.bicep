@@ -140,6 +140,7 @@ module storage_rbac 'modules/storage-rbac.bicep' = {
   params: {
     storageAccountName: storage.outputs.storageAccountName
     sqlmiPrincipalId: managedInstance.outputs.sqlmiPrincipalId
+    backupUploaderPrincipalId: modernSqlVm.outputs.principalId
   }
 }
 

@@ -1,6 +1,9 @@
 param storageAccountName string
 param sqlmiPrincipalId string
 
+@description('Managed identity of the VM that uploads the database backups')
+param backupUploaderPrincipalId string
+
 var storageBlobDataContributorRoleId = subscriptionResourceId(
   'Microsoft.Authorization/roleDefinitions',
   'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
@@ -46,6 +49,22 @@ resource sqlmiBlobContributorRole 'Microsoft.Authorization/roleAssignments@2022-
   properties: {
     roleDefinitionId: storageBlobDataContributorRoleId
     principalId: sqlmiPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource backupUploaderBlobContributorRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(
+    storageAccount.id,
+    backupUploaderPrincipalId,
+    storageBlobDataContributorRoleId
+  )
+
+  scope: storageAccount
+
+  properties: {
+    roleDefinitionId: storageBlobDataContributorRoleId
+    principalId: backupUploaderPrincipalId
     principalType: 'ServicePrincipal'
   }
 }

@@ -335,37 +335,22 @@ $managedInstanceFQDN = $managedInstance.FullyQualifiedDomainName
 Start-SharedStep 'Upload database backups to the storage account'
 Write-Host "Uploading database backups to the storage account..."
 $storageAccountName = (Get-AzStorageAccount -ResourceGroupName $sharedResourceGroup -ErrorAction Stop | Select-Object -First 1).StorageAccountName
-$storageKey = (Get-AzStorageAccountKey -ResourceGroupName $sharedResourceGroup -Name $storageAccountName -ErrorAction Stop)[0].Value
-$storageContext = New-AzStorageContext -StorageAccountName $storageAccountName -StorageAccountKey $storageKey
 
-$downloadDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "mh-sqlmod-databases"
-New-Item -ItemType Directory -Path $downloadDirectory -Force | Out-Null
+# The deployment runner cannot resolve the name of the storage account (private endpoint setup), so the upload runs on the VM
+# inside the virtual network. The VM uses its managed identity (Storage Blob Data Contributor), so no key or SAS is involved.
 
-# Fallback download URL: the repoBaseURL default of main-shared.bicep, so the URL is maintained in the Bicep files only
+# The backups are downloaded from the repoBaseURL default of main-shared.bicep, so the URL is maintained in the Bicep files only
 $repoBaseURL = $null
 $repoBaseUrlMatch = Select-String -Path $template -Pattern "^\s*param\s+repoBaseURL\s+string\s*=\s*'([^']+)'" | Select-Object -First 1
 if ($repoBaseUrlMatch) { $repoBaseURL = $repoBaseUrlMatch.Matches[0].Groups[1].Value.TrimEnd('/') }
+if (-not $repoBaseURL) { throw "No repoBaseURL default found in $template." }
 
-foreach ($backupFile in $sharedDatabases) {
-    $localFile = Join-Path (Join-Path $scriptPath "Databases") $backupFile
-    if (-not (Test-Path -LiteralPath $localFile)) {
-        if (-not $repoBaseURL) { throw "Backup $backupFile not found in $scriptPath\Databases and no repoBaseURL default found in $template." }
-        $localFile = Join-Path $downloadDirectory $backupFile
-        Write-Host "Downloading $backupFile from $repoBaseURL ..."
-        Invoke-WebRequest -Uri "$repoBaseURL/Databases/$backupFile" -OutFile $localFile -UseBasicParsing -ErrorAction Stop
-    }
-    Write-Host "Uploading $backupFile ..."
-    # Suppress the progress bar of the upload; in a container terminal it is not cleaned up afterwards
-    $previousProgressPreference = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'
-    try {
-        Set-AzStorageBlobContent -File $localFile -Container $backupContainerName -Blob $backupFile -Context $storageContext -Force -ErrorAction Stop | Out-Null
-    }
-    finally {
-        $ProgressPreference = $previousProgressPreference
-    }
+Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Upload-MIBackups.ps1") -Parameter @{
+    StorageAccountName = $storageAccountName
+    RepoBaseUrl        = $repoBaseURL
+    BackupFileList     = ($sharedDatabases -join ',')
+    ContainerName      = $backupContainerName
 }
-Remove-Item -LiteralPath $downloadDirectory -Recurse -Force -ErrorAction SilentlyContinue
 
 Start-SharedStep 'Restore the databases on the managed instance'
 Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Restore-MIDatabases.ps1") -Parameter @{
