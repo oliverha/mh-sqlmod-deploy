@@ -258,8 +258,20 @@ $tags = @{
 Write-Host "Calling Invoke-MhhDeploymentWithRegionFallback ..."
 Start-SharedStep 'Shared infrastructure deployment (Invoke-MhhDeploymentWithRegionFallback)'
 
-# VM sizes in order of preference; Get-MhhVmSizes drops sizes without quota or with SKU restrictions in the region
+# VM sizes in order of preference. The helper passes the parameter hashtable by reference and runs the PreDeployHook after the
+# resource group was (re)created in a region, so the hook can set the region and the first size that is available there.
 $modernSqlVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
+$sharedDeploymentParameters = @{
+    environmentName                     = $environmentName  # z.B. "sqlhack"
+    location                            = $PreferredLocation[0]
+    modernSqlVmSize                     = $modernSqlVmSizes[0]
+    adminUsername                       = $adminUsername
+    adminPassword                       = $adminPassword
+    sqlMiAdminUsername                  = $sqlMiAdminUsername
+    sqlMiAdminPassword                  = $sqlMiAdminPassword
+    modernSQLName                       = $modernSQLName
+}
 
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $PreferredLocation `
@@ -268,22 +280,37 @@ $result = Invoke-MhhDeploymentWithRegionFallback `
     -CleanupTimeoutSeconds   1800 `
     -TemplateFile            $template `
     -Tag                     $tags `
-    -DeploymentName          'shared' `
-    -VariationKeys           'modernSqlVmSize' `
-    -Variations {
+    -TemplateParameterObject $sharedDeploymentParameters `
+    -PreDeployHook {
         param($Location)
 
-        foreach ($size in (Get-MhhVmSizes -Location $Location -Sizes $modernSqlVmSizes -Refresh)) {
-            @{ modernSqlVmSize = $size.VmSize }
+        $sharedDeploymentParameters.location = $Location
+
+        $vmSkus = @(Get-AzComputeResourceSku -Location $Location | Where-Object { $_.ResourceType -eq 'virtualMachines' -and $_.Name -in $modernSqlVmSizes })
+        $vmUsages = @(Get-AzVMUsage -Location $Location)
+        $totalCores = $vmUsages | Where-Object { $_.Name.Value -eq 'cores' }
+
+        $chosenSize = $null
+        foreach ($size in $modernSqlVmSizes) {
+            $sku = $vmSkus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
+            if (-not $sku -or ($sku.Restrictions | Where-Object { $_.Type -eq 'Location' })) { continue }
+
+            $vCpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq 'vCPUs' }).Value)
+            $family = $vmUsages | Where-Object { $_.Name.Value -eq $sku.Family }
+            if ($family -and ($family.Limit - $family.CurrentValue) -lt $vCpus) { continue }
+            if ($totalCores -and ($totalCores.Limit - $totalCores.CurrentValue) -lt $vCpus) { continue }
+
+            $chosenSize = $size
+            break
         }
-    } `
-    -TemplateParameterObject @{
-        environmentName                     = $environmentName  # z.B. "sqlhack"
-        adminUsername                       = $adminUsername
-        adminPassword                       = $adminPassword
-        sqlMiAdminUsername                  = $sqlMiAdminUsername
-        sqlMiAdminPassword                  = $sqlMiAdminPassword
-        modernSQLName                       = $modernSQLName
+
+        if ($chosenSize) {
+            $sharedDeploymentParameters.modernSqlVmSize = $chosenSize
+            Write-Host "[$SubscriptionId] $Location`: Modern SQL VM size $chosenSize."
+        }
+        else {
+            Write-Warning "[$SubscriptionId] $Location`: none of the VM sizes ($($modernSqlVmSizes -join ', ')) is available with enough quota; the deployment will fail and the next region is tried."
+        }
     }
 
 Write-Host "[$SubscriptionId] Result: $($result)"

@@ -103,8 +103,25 @@ Write-Host "[$SubscriptionId] Using storage account: $storageAccountName"
 Write-Host "[$SubscriptionId] Using managed instance FQDN: $managedInstanceFQDN"
 Write-Host "[$SubscriptionId] Using Computer Name: $vmName"
 
-# VM sizes in order of preference; Get-MhhVmSizes drops sizes without quota or with SKU restrictions in the region
+# VM sizes in order of preference. The helper passes the parameter hashtable by reference and runs the PreDeployHook after the
+# resource group was (re)created, so the hook can set the first size that is available in the region.
 $teamVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
+$labDeploymentParameters = @{
+    environmentName           = $environmentName
+    location                  = $effectiveLocation
+    sharedResourceGroupName   = $sharedResourceGroupName
+    adminUsername             = $adminUsername
+    adminPassword             = $adminPassword
+    storageAccountName        = $storageAccountName
+    managedInstanceFQDN       = $managedInstanceFQDN
+    vmName                    = $vmName
+    teamVmSize                = $teamVmSizes[0]
+    TeamName                  = $TeamName
+    sqlMiAdminUsername        = $sqlMiAdminUsername
+    sqlMiAdminPassword        = $sqlMiAdminPassword
+    SqlMiSysadminUser         = $SqlMiSysadminUser
+}
 
 # Deploy lab resources using Invoke-MhhDeploymentWithRegionFallback
 $result = Invoke-MhhDeploymentWithRegionFallback `
@@ -112,27 +129,35 @@ $result = Invoke-MhhDeploymentWithRegionFallback `
     -ResourceGroupName       $effectiveResourceGroup `
     -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
     -TemplateFile            $template `
-    -DeploymentName          'lab' `
-    -VariationKeys           'teamVmSize' `
-    -Variations {
+    -TemplateParameterObject $labDeploymentParameters `
+    -PreDeployHook {
         param($Location)
 
-        foreach ($size in (Get-MhhVmSizes -Location $Location -Sizes $teamVmSizes -Refresh)) {
-            @{ teamVmSize = $size.VmSize }
+        $vmSkus = @(Get-AzComputeResourceSku -Location $Location | Where-Object { $_.ResourceType -eq 'virtualMachines' -and $_.Name -in $teamVmSizes })
+        $vmUsages = @(Get-AzVMUsage -Location $Location)
+        $totalCores = $vmUsages | Where-Object { $_.Name.Value -eq 'cores' }
+
+        $chosenSize = $null
+        foreach ($size in $teamVmSizes) {
+            $sku = $vmSkus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
+            if (-not $sku -or ($sku.Restrictions | Where-Object { $_.Type -eq 'Location' })) { continue }
+
+            $vCpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq 'vCPUs' }).Value)
+            $family = $vmUsages | Where-Object { $_.Name.Value -eq $sku.Family }
+            if ($family -and ($family.Limit - $family.CurrentValue) -lt $vCpus) { continue }
+            if ($totalCores -and ($totalCores.Limit - $totalCores.CurrentValue) -lt $vCpus) { continue }
+
+            $chosenSize = $size
+            break
         }
-    } `
-    -TemplateParameterObject @{
-        environmentName           = $environmentName
-        sharedResourceGroupName   = $sharedResourceGroupName
-        adminUsername             = $adminUsername
-        adminPassword             = $adminPassword
-        storageAccountName        = $storageAccountName
-        managedInstanceFQDN       = $managedInstanceFQDN
-        vmName                    = $vmName
-        TeamName                  = $TeamName
-        sqlMiAdminUsername        = $sqlMiAdminUsername
-        sqlMiAdminPassword        = $sqlMiAdminPassword
-        SqlMiSysadminUser         = $SqlMiSysadminUser
+
+        if ($chosenSize) {
+            $labDeploymentParameters.teamVmSize = $chosenSize
+            Write-Host "[$SubscriptionId] $Location`: Team VM size $chosenSize."
+        }
+        else {
+            Write-Warning "[$SubscriptionId] $Location`: none of the VM sizes ($($teamVmSizes -join ', ')) is available with enough quota; the deployment will fail."
+        }
     }
 
 Write-Host "[$SubscriptionId] Lab deployment completed successfully"
