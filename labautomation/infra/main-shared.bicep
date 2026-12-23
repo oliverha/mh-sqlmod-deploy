@@ -6,7 +6,8 @@ param environmentName string
 
 param location string = resourceGroup().location
 
-param repoBaseURL string = 'https://raw.githubusercontent.com/oliverha/mh-sqlmod-deploy/main/labautomation'
+// Repository specific: change repo-source.txt instead of this file
+param repoBaseURL string = trim(loadTextContent('../repo-source.txt'))
 
 param adminUsername string
 @secure()

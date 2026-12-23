@@ -10,7 +10,8 @@ param TeamName string = 'TEAM01'
 @description('Name of the shared resource group for accessing shared resources')
 param sharedResourceGroupName string = ''
 
-param repoBaseURL string = 'https://raw.githubusercontent.com/oliverha/mh-sqlmod-deploy/main/labautomation'
+// Repository specific: change repo-source.txt instead of this file
+param repoBaseURL string = trim(loadTextContent('../repo-source.txt'))
 
 param storageAccountName string
 //param managedInstanceName string

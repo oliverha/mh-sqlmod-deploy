@@ -339,11 +339,10 @@ $storageAccountName = (Get-AzStorageAccount -ResourceGroupName $sharedResourceGr
 # The deployment runner cannot resolve the name of the storage account (private endpoint setup), so the upload runs on the VM
 # inside the virtual network. The VM uses its managed identity (Storage Blob Data Contributor), so no key or SAS is involved.
 
-# The backups are downloaded from the repoBaseURL default of main-shared.bicep, so the URL is maintained in the Bicep files only
-$repoBaseURL = $null
-$repoBaseUrlMatch = Select-String -Path $template -Pattern "^\s*param\s+repoBaseURL\s+string\s*=\s*'([^']+)'" | Select-Object -First 1
-if ($repoBaseUrlMatch) { $repoBaseURL = $repoBaseUrlMatch.Matches[0].Groups[1].Value.TrimEnd('/') }
-if (-not $repoBaseURL) { throw "No repoBaseURL default found in $template." }
+# The backups are downloaded from the URL in repo-source.txt, which the Bicep files read as their repoBaseURL default, too
+$repoSourceFile = Join-Path $scriptPath 'repo-source.txt'
+$repoBaseURL = "$(Get-Content -Path $repoSourceFile -Raw)".Trim().TrimEnd('/')
+if (-not $repoBaseURL) { throw "No repository base URL found in $repoSourceFile." }
 
 Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Upload-MIBackups.ps1") -Parameter @{
     StorageAccountName = $storageAccountName
